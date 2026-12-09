@@ -1,93 +1,53 @@
-
-`timescale 1ns / 1ps
-
 module tb_regfile;
-
-    logic clk, rst, wr_en;
-    logic [4:0] rd_addr, rs1_addr, rs2_addr;
+    logic        clk = 0, rst, wr_en;
+    logic [4:0]  rd_addr, rs1_addr, rs2_addr;
     logic [31:0] wr_data, rs1_data, rs2_data;
+    int          errors = 0;
 
-    regfile dut (
-        .clk(clk),
-        .rst(rst),
-        .wr_en(wr_en),
-        .rd_addr(rd_addr),
-        .wr_data(wr_data),
-        .rs1_addr(rs1_addr),
-        .rs2_addr(rs2_addr),
-        .rs1_data(rs1_data),
-        .rs2_data(rs2_data)
-    );
-
-    initial clk = 1'b0;
+    regfile dut (.*);
     always #5 clk = ~clk;
 
+    task automatic chk(string name, logic [31:0] got, exp);
+        if (got !== exp) begin
+            $error("%s got=%h exp=%h", name, got, exp);
+            errors++;
+        end
+    endtask
+
     initial begin
-        rst = 1'b1;
-        wr_en = 1'b0;
-        rd_addr = 5'd0;
-        wr_data = 32'd0;
-        rs1_addr = 5'd0;
-        rs2_addr = 5'd0;
+        rst = 1; wr_en = 0; rd_addr = 0; wr_data = 0; rs1_addr = 0; rs2_addr = 0;
+        repeat (2) @(negedge clk);
+        rst = 0;
+        #1 chk("x0 after reset", rs1_data, 32'd0);
 
-        // Reset x0 on a rising clock edge
-        repeat (2) @(posedge clk);
-        #1;
-        if (rs1_data !== 32'd0)
-            $fatal(1, "FAIL: x0 is not zero after reset");
+        // write x5, x6 on consecutive edges
+        @(negedge clk); wr_en = 1; rd_addr = 5; wr_data = 32'hDEADBEEF;
+        @(negedge clk); rd_addr = 6; wr_data = 32'hCAFEF00D;
+        @(negedge clk); wr_en = 0;
 
-        rst = 1'b0;
+        // two simultaneous reads
+        rs1_addr = 5; rs2_addr = 6; #1;
+        chk("rs1=x5", rs1_data, 32'hDEADBEEF);
+        chk("rs2=x6", rs2_data, 32'hCAFEF00D);
 
-        // Write 42 to x5
-        @(negedge clk);
-        wr_en = 1'b1;
-        rd_addr = 5'd5;
-        wr_data = 32'd42;
+        // async read: change address mid-cycle, no clock edge
+        rs1_addr = 6; #1;
+        chk("async rs1 retarget", rs1_data, 32'hCAFEF00D);
 
-        @(posedge clk);
-        #1;
-        wr_en = 1'b0;
+        // x0 write attempt, with and without bypass path
+        @(negedge clk); wr_en = 1; rd_addr = 0; wr_data = 32'hFFFFFFFF; rs1_addr = 0; #1;
+        chk("x0 no bypass", rs1_data, 32'd0);
+        @(negedge clk); wr_en = 0; #1;
+        chk("x0 after write attempt", rs1_data, 32'd0);
 
-        // Verify asynchronous read
-        rs1_addr = 5'd5;
-        #1;
-        if (rs1_data !== 32'd42)
-            $fatal(1, "FAIL: x5 readback incorrect");
+        // write-through bypass: same-cycle read of the register being written
+        @(negedge clk); wr_en = 1; rd_addr = 9; wr_data = 32'h12345678; rs2_addr = 9; #1;
+        chk("bypass rs2", rs2_data, 32'h12345678);
+        @(negedge clk); wr_en = 0; #1;
+        chk("x9 retained after edge", rs2_data, 32'h12345678);
 
-        // Write 99 to x6
-        @(negedge clk);
-        wr_en = 1'b1;
-        rd_addr = 5'd6;
-        wr_data = 32'd99;
-
-        @(posedge clk);
-        #1;
-        wr_en = 1'b0;
-
-        // Read x5 and x6 simultaneously
-        rs1_addr = 5'd5;
-        rs2_addr = 5'd6;
-        #1;
-        if (rs1_data !== 32'd42 || rs2_data !== 32'd99)
-            $fatal(1, "FAIL: simultaneous reads incorrect");
-
-        // Attempt to overwrite x0
-        @(negedge clk);
-        wr_en = 1'b1;
-        rd_addr = 5'd0;
-        wr_data = 32'hDEADBEEF;
-
-        @(posedge clk);
-        #1;
-        wr_en = 1'b0;
-
-        rs1_addr = 5'd0;
-        #1;
-        if (rs1_data !== 32'd0)
-            $fatal(1, "FAIL: x0 was overwritten");
-
-        $display("PASS: all register-file tests passed");
+        if (errors == 0) $display("tb_regfile: PASS");
+        else             $display("tb_regfile: FAIL (%0d errors)", errors);
         $finish;
     end
-
 endmodule
