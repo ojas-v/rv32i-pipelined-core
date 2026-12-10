@@ -1,14 +1,16 @@
 # RV32I Five-Stage Pipelined Processor
 
-A synthesizable, modular RISC-V processor core implemented in **SystemVerilog**, featuring a classic five-stage pipeline, data forwarding, load-use hazard detection, control-hazard handling, and separate instruction and data memories.
+A synthesizable, modular RISC-V processor core in **SystemVerilog**: a classic five-stage pipeline with data forwarding, load-use stalling, branch/jump flushing, and separate instruction and data memories. Verified with directed module-level and integration testbenches in Vivado XSim.
 
-\<p align="center">   \<strong>Computer Architecture · RTL Design · Digital Systems · Processor Verification\</strong> \</p>
+<p align="center">
+  <strong>Computer Architecture · RTL Design · Digital Systems · Processor Verification</strong>
+</p>
 
 ---
 
 ## Overview
 
-This project implements a 32-bit RISC-V processor based on the RV32I base integer instruction architecture.
+This project implements a 32-bit RISC-V processor based on the RV32I base integer instruction set.
 
 The processor uses a classic five-stage pipeline:
 
@@ -18,7 +20,7 @@ The processor uses a classic five-stage pipeline:
 4. **MEM — Data Memory Access**
 5. **WB — Register Write-Back**
 
-The design goes beyond a basic pipelined datapath by incorporating mechanisms required to maintain correct instruction execution in the presence of data and control dependencies.
+Beyond a basic pipelined datapath, the design includes the mechanisms needed to keep execution correct in the presence of data and control dependencies.
 
 ### Key features
 
@@ -34,8 +36,7 @@ The design goes beyond a basic pipelined datapath by incorporating mechanisms re
 - Branch and jump redirection with pipeline flushing.
 - Byte, halfword, and word memory operations.
 - Signed and unsigned load operations.
-- Modular testbenches and integration-level verification.
-- Debug outputs for observing program-counter and write-back activity.
+- Module-level and integration-level testbenches.
 
 ---
 
@@ -43,7 +44,7 @@ The design goes beyond a basic pipelined datapath by incorporating mechanisms re
 
 ### Five-stage pipeline
 
-The processor divides instruction execution into five stages. Pipeline registers preserve intermediate data and control signals between consecutive stages.
+Pipeline registers hold intermediate data and control signals between consecutive stages.
 
 ```mermaid
 flowchart LR
@@ -77,8 +78,6 @@ flowchart LR
 
 ### Pipeline registers
 
-The pipeline uses four inter-stage register groups:
-
 | Pipeline register | Information transferred                                                                 |
 | ----------------- | --------------------------------------------------------------------------------------- |
 | IF/ID             | Instruction and program counter                                                         |
@@ -86,7 +85,7 @@ The pipeline uses four inter-stage register groups:
 | EX/MEM            | Execution result, store data, destination register, function fields and control signals |
 | MEM/WB            | ALU result, load data, destination register and write-back control                      |
 
-Control signals travel alongside their corresponding data to ensure that each instruction performs the correct operation in the appropriate stage.
+Control signals travel alongside their data so each instruction performs the correct operation in each stage.
 
 ---
 
@@ -142,19 +141,15 @@ flowchart TB
     BR -. "Redirect Decision" .-> PC
 ```
 
-The diagram represents the major functional blocks and feedback paths. It is a conceptual datapath view rather than a pin-level schematic.
+The diagram shows the major functional blocks and feedback paths. It is a conceptual view, not a pin-level schematic.
 
 ### Program counter and instruction fetch
 
-The fetch unit maintains the current 32-bit PC.
-
 Under normal operation:
 
-[
-PC\_{next}=PC+4
-]
+$$PC_{next} = PC + 4$$
 
-When a branch or jump is resolved in the EX stage, the processor redirects the PC to the calculated target.
+When a branch or jump is resolved in the EX stage, the PC is redirected to the calculated target.
 
 The fetch unit supports:
 
@@ -165,11 +160,7 @@ The fetch unit supports:
 
 ### Register file
 
-The register file contains 32 architectural registers:
-
-[
-x_0,x_1,\ldots,x\_{31}
-]
+The register file holds 32 architectural registers, `x0` through `x31`.
 
 | Property            | Implementation             |
 | ------------------- | -------------------------- |
@@ -181,13 +172,9 @@ x_0,x_1,\ldots,x\_{31}
 | x0 protection       | Writes to x0 are blocked   |
 | Write-through       | Same-cycle WB-to-ID bypass |
 
-The register file supports two simultaneous source reads and one destination write.
-
-Register x0 always reads as zero and cannot be modified by an instruction.
+Register `x0` reads as zero and cannot be modified by an instruction. Registers other than `x0` are not reset; they hold unknown values in simulation until first written.
 
 ### Arithmetic Logic Unit
-
-The ALU supports the following operations:
 
 | Operation | Function                      |
 | --------- | ----------------------------- |
@@ -203,11 +190,9 @@ The ALU supports the following operations:
 | AND       | Bitwise AND                   |
 | PASSB     | Pass operand B                |
 
-Shift operations use the lower five bits of the shift operand, as required for 32-bit integer operations.
+Shift operations use the lower five bits of the shift operand.
 
 ### Immediate generation
-
-The immediate decoder reconstructs and sign-extends the immediate field according to the instruction format.
 
 | Format | Instructions                      | Immediate construction              |
 | ------ | --------------------------------- | ----------------------------------- |
@@ -218,34 +203,30 @@ The immediate decoder reconstructs and sign-extends the immediate field accordin
 | U-type | LUI, AUIPC                        | Upper 20 bits shifted left by 12    |
 | J-type | JAL                               | Reconstructed signed, 21-bit offset |
 
-Branch and jump immediates preserve their required least-significant zero bit.
+Branch and jump immediates keep their required least-significant zero bit.
 
 ---
 
 ## Hazard handling
 
-Pipelining introduces dependencies between instructions that may still be executing in earlier stages. The processor implements forwarding, stalling, and flushing to handle these situations.
+Pipelining creates dependencies between instructions that are still in flight. The processor handles them with forwarding, stalling, and flushing.
 
 ### 1. Data forwarding
 
-Forwarding reduces unnecessary pipeline stalls by supplying a result directly from a later pipeline stage to the EX-stage operand inputs.
-
-Two forwarding paths are implemented:
+Forwarding supplies a result directly from a later pipeline stage to the EX-stage operand inputs, avoiding stalls.
 
 | Forwarding path | Source                                        | Destination              |
 | --------------- | --------------------------------------------- | ------------------------ |
 | EX/MEM → EX     | Previous instruction's execution result       | Current EX-stage operand |
 | MEM/WB → EX     | Previous instruction's final write-back value | Current EX-stage operand |
 
-The forwarding unit prioritizes the most recent available result:
+Priority, most recent first:
 
 1. EX/MEM forwarding.
 2. MEM/WB forwarding.
 3. Register-file value.
 
-Forwarding comparisons exclude x0.
-
-### Forwarding concept
+Forwarding comparisons exclude `x0`. A third dependency distance (producer in WB, consumer in ID) is handled by the register file's write-through bypass.
 
 ```mermaid
 flowchart LR
@@ -264,9 +245,9 @@ flowchart LR
 
 ### 2. Load-use hazard detection
 
-A load instruction produces its data after the memory-access stage. An immediately following instruction that depends on that result cannot safely use the normal EX/MEM forwarding path.
+A load produces its data only after the memory-access stage, so an immediately following dependent instruction cannot use the EX/MEM forwarding path.
 
-The hazard unit detects this dependency by checking:
+The hazard unit checks:
 
 - Whether the EX-stage instruction is a load.
 - Whether its destination register is nonzero.
@@ -281,24 +262,20 @@ When a load-use hazard is detected:
 | `flush_id_ex` | Asserted                               |
 | `flush_if_id` | Not asserted by the load-use condition |
 
-This holds the PC and IF/ID register while inserting a bubble into the ID/EX stage.
-
-The dependent instruction can then receive the loaded value through the later write-back forwarding path.
+The PC and IF/ID register are held while a bubble is inserted into ID/EX. After the one-cycle stall, the dependent instruction receives the loaded value through the MEM/WB forwarding path.
 
 ### 3. Control hazards
 
-Conditional branches and jumps are resolved in the EX stage.
-
-The processor follows a **predict-not-taken** approach: sequential fetching continues until a redirect is determined.
+Conditional branches and jumps are resolved in the EX stage. The processor uses **predict-not-taken**: sequential fetching continues until a redirect is determined.
 
 When a redirect occurs:
 
 - The PC is updated to the branch or jump target.
 - The instruction in IF/ID is flushed.
 - The instruction entering ID/EX is flushed.
-- Instructions on the incorrect sequential path are prevented from executing.
+- Instructions on the wrong sequential path never commit.
 
-### Branch and jump handling
+A taken branch or jump therefore costs 2 bubble cycles.
 
 | Instruction        | Target calculation       |
 | ------------------ | ------------------------ |
@@ -306,17 +283,23 @@ When a redirect occurs:
 | JAL                | `EX_PC + immediate`      |
 | JALR               | `(RS1 + immediate) & ~1` |
 
-For JAL and JALR, the return address is calculated as:
+For JAL and JALR, the value written to `rd` is:
 
-[
-rd=PC+4
-]
+$$rd = PC + 4$$
+
+### Waveforms
+
+**Load-use stall:** `pc_en` drops for one cycle while a bubble enters EX.
+
+![Load-use stall](docs/waveforms/load_use_stall.png)
+
+**Taken branch:** `ex_redirect` pulses and both wrong-path instructions are flushed.
+
+![Branch flush](docs/waveforms/branch_flush.png)
 
 ---
 
 ## Instruction support
-
-The implementation covers the following RV32I instruction groups.
 
 | Instruction group    | Supported operations           |
 | -------------------- | ------------------------------ |
@@ -334,15 +317,15 @@ The implementation covers the following RV32I instruction groups.
 | Unconditional jumps  | JAL, JALR                      |
 | Upper-immediate      | LUI, AUIPC                     |
 
-The control unit validates supported function-field encodings for the implemented instruction groups. Unsupported encodings produce inactive control signals and therefore behave as bubbles in the pipeline.
+The control unit validates supported function-field encodings for the implemented groups. Unsupported encodings produce inactive control signals and behave as bubbles.
 
-**Scope:** This is an implementation of the principal RV32I integer datapath and instruction groups listed above, not a claim of complete compliance with every instruction and architectural requirement in the RISC-V Unprivileged ISA specification.
+**Scope:** This implements the principal RV32I integer datapath and the instruction groups above. It does not claim complete compliance with the RISC-V Unprivileged ISA specification (`FENCE`, `ECALL` and `EBREAK` are not implemented).
 
 ---
 
 ## Memory subsystem
 
-The processor follows a Harvard memory organization, with separate instruction and data memories.
+The processor uses a Harvard organization with separate instruction and data memories.
 
 ### Instruction memory
 
@@ -356,9 +339,7 @@ The processor follows a Harvard memory organization, with separate instruction a
 | External initialization | Optional `$readmemh` parameter |
 | Write interface         | None                           |
 
-The instruction memory returns a NOP for non-word-aligned fetch addresses.
-
-The core currently instantiates the instruction memory using its default parameters. The integration testbench loads instructions directly into the memory array through a hierarchical reference.
+The instruction memory returns a NOP for non-word-aligned fetch addresses. The core instantiates it with default parameters, and the integration testbench loads instructions directly into the memory array through a hierarchical reference.
 
 ### Data memory
 
@@ -371,35 +352,30 @@ The core currently instantiates the instruction memory using its default paramet
 | Organization     | Byte-addressable within 32-bit words |
 | Initial contents | Zero                                 |
 
-### Load operations
+| Load | Description            | Result extension |
+| ---- | ---------------------- | ---------------- |
+| LB   | Load byte              | Sign-extended    |
+| LH   | Load halfword          | Sign-extended    |
+| LW   | Load word              | Full 32-bit word |
+| LBU  | Load byte unsigned     | Zero-extended    |
+| LHU  | Load halfword unsigned | Zero-extended    |
 
-| Instruction | Description            | Result extension |
-| ----------- | ---------------------- | ---------------- |
-| LB          | Load byte              | Sign-extended    |
-| LH          | Load halfword          | Sign-extended    |
-| LW          | Load word              | Full 32-bit word |
-| LBU         | Load byte unsigned     | Zero-extended    |
-| LHU         | Load halfword unsigned | Zero-extended    |
+| Store | Description     |
+| ----- | --------------- |
+| SB    | Store byte      |
+| SH    | Store halfword  |
+| SW    | Store full word |
 
-### Store operations
+Byte and halfword stores update only the selected part of the memory word and preserve the other bytes.
 
-| Instruction | Description     |
-| ----------- | --------------- |
-| SB          | Store byte      |
-| SH          | Store halfword  |
-| SW          | Store full word |
-
-Byte and halfword stores update only the selected portion of the corresponding memory word, preserving the remaining bytes.
-
-**Memory alignment:** Misaligned halfword and word accesses are not supported. The implementation does not provide architectural misalignment exceptions.
+**Alignment:** Misaligned halfword and word accesses are not supported, and no misalignment exceptions are generated.
 
 ---
 
-## RTL repository structure
+## Repository structure
 
 ```text
 rv32i-pipelined-core/
-│
 ├── rtl/
 │   ├── rv32i_pkg.sv
 │   ├── regfile.sv
@@ -414,21 +390,16 @@ rv32i-pipelined-core/
 │   ├── rv32i_core.sv
 │   ├── imem.sv
 │   └── dmem.sv
-│
 ├── tb/
 │   ├── tb_regfile.sv
 │   ├── tb_alu.sv
 │   ├── tb_imm_decode.sv
 │   ├── tb_dmem.sv
 │   └── tb_rv32i_core.sv
-│
 ├── docs/
 │   ├── design_notes.md
 │   └── waveforms/
-│       └── tb_rv32i_core_behav.wcfg
-│
-├── build/                  # Local Vivado build directory (ignored)
-│
+├── build/                  # Local Vivado build directory (git-ignored)
 └── README.md
 ```
 
@@ -439,7 +410,7 @@ rv32i-pipelined-core/
 | `rv32i_pkg.sv`     | Shared opcode constants, ALU operations, forwarding selections, control structure and NOP definition |
 | `fetch.sv`         | Program-counter update, stall hold and redirect handling                                             |
 | `decode.sv`        | Instruction field extraction, register-file interface and control integration                        |
-| `regfile.sv`       | 32 × 32-bit register bank with asynchronous reads and synchronous writes                             |
+| `regfile.sv`       | 32 × 32-bit register bank with asynchronous reads, synchronous writes and write-through bypass       |
 | `imm_decode.sv`    | I, S, B, U and J immediate reconstruction                                                            |
 | `control_unit.sv`  | Instruction validation and control-signal generation                                                 |
 | `alu.sv`           | Arithmetic, logical, shift and comparison operations                                                 |
@@ -448,15 +419,13 @@ rv32i-pipelined-core/
 | `hazard_unit.sv`   | Forwarding selection, load-use detection, stalls and flush control                                   |
 | `imem.sv`          | Instruction storage and fetch interface                                                              |
 | `dmem.sv`          | Load/store data memory                                                                               |
-| `rv32i_core.sv`    | Top-level integration of the processor datapath and control logic                                    |
+| `rv32i_core.sv`    | Top-level integration of the datapath and control logic                                              |
 
 ---
 
 ## Verification and testing
 
-Verification is performed using SystemVerilog testbenches in Vivado Simulator (XSim).
-
-The project includes both module-level tests and an integration-level test that executes an instruction sequence through the complete processor pipeline.
+Verification uses SystemVerilog testbenches in the Vivado Simulator (XSim): module-level tests plus an integration test that runs an instruction sequence through the full pipeline.
 
 ### Testbench coverage
 
@@ -470,46 +439,37 @@ The project includes both module-level tests and an integration-level test that 
 
 ### Recorded simulation results
 
-| Testbench         |              Checks |            Errors | Recorded result |
-| ----------------- | ------------------: | ----------------: | --------------- |
-| Data memory       |                  20 |                 0 | PASS            |
-| Core integration  |                  26 |                 0 | PASS            |
-| Register file     | Module-level checks |                 0 | PASS            |
-| ALU               |  Testbench included | Not recorded here | Not claimed     |
-| Immediate decoder |  Testbench included | Not recorded here | Not claimed     |
+| Testbench         |              Checks | Errors | Result |
+| ----------------- | ------------------: | -----: | ------ |
+| Data memory       |                  20 |      0 | PASS   |
+| Core integration  |                  26 |      0 | PASS   |
+| Register file     | Module-level checks |      0 | PASS   |
+| ALU               |  Testbench included |      — | Not yet recorded |
+| Immediate decoder |  Testbench included |      — | Not yet recorded |
 
 ### Integration test program
 
-The core integration test loads a 29-instruction program directly into instruction memory.
+The core integration test loads a 29-instruction program directly into instruction memory. It exercises:
 
-The program exercises:
-
-- Immediate arithmetic.
-- Register-register arithmetic.
+- Immediate and register-register arithmetic.
 - Store and load operations.
-- Load-use dependency handling.
-- Taken and not-taken conditional branches.
-- Branch flushing.
-- JAL and JALR redirection.
-- Jump link-register values.
+- Load-use dependency handling (stall plus MEM/WB forwarding).
+- EX/MEM and MEM/WB forwarding, including store data and jump targets.
+- Taken and not-taken conditional branches, with branch flushing.
+- JAL and JALR redirection and link-register values.
 - LUI and AUIPC.
 - Signed and unsigned comparisons.
 - Logical and arithmetic right shifts.
 - Signed and unsigned byte loads.
-- Register x0 protection.
 
-The testbench checks final register and memory contents after execution.
-
-Recorded XSim output:
+The testbench checks final register and memory contents. It also confirms that instructions on flushed wrong paths never write the register file: those destination registers stay at their uninitialized value (`X`) rather than being written.
 
 ```text
 Instructions loaded : 29
-Checks completed     : 26
-Errors               : 0
+Checks completed    : 26
+Errors              : 0
 tb_rv32i_core: PASS
 ```
-
-Data-memory verification:
 
 ```text
 Checks completed : 20
@@ -517,7 +477,15 @@ Errors           : 0
 PASS: all data-memory tests passed
 ```
 
-These results establish that the recorded test cases passed. They do not establish exhaustive ISA compliance or formal verification.
+### What this does and does not show
+
+These results show that the recorded test cases passed. They do not establish exhaustive ISA compliance or formal verification. The integration test is a single directed program with hand-computed expected values.
+
+Not yet done:
+
+- Randomized or multi-program regression against an independent golden model (a Python RV32I reference simulator is planned).
+- Functional coverage across instruction types.
+- Mutation testing of the hazard logic to measure how well the testbench detects deliberate bugs.
 
 ---
 
@@ -528,8 +496,7 @@ These results establish that the recorded test cases passed. They do not establi
 | SystemVerilog            | RTL implementation and testbench development |
 | AMD Xilinx Vivado 2025.2 | RTL project management and simulation        |
 | XSim                     | Behavioral simulation                        |
-| Git                      | Version control                              |
-| GitHub                   | Source-code hosting and project tracking     |
+| Git / GitHub             | Version control and hosting                  |
 
 ---
 
@@ -537,53 +504,29 @@ These results establish that the recorded test cases passed. They do not establi
 
 ### Prerequisites
 
-- AMD Xilinx Vivado 2025.2 or a compatible version supporting the SystemVerilog constructs used in the design.
+- AMD Xilinx Vivado 2025.2 or a compatible version supporting the SystemVerilog constructs used here.
 - Vivado Simulator (XSim).
-- Git (optional, for cloning the repository).
+- Git (optional, for cloning).
 
-### Clone the repository
+### Clone and open in Vivado
 
 ```bash
 git clone https://github.com/ojas-v/rv32i-pipelined-core.git
 cd rv32i-pipelined-core
 ```
 
-### Open in Vivado
-
-1. Launch Vivado.
-2. Create or open a Vivado RTL project.
-3. Add the source files from `rtl/`.
-4. Add the testbench files from `tb/` under Simulation Sources.
-5. Set the desired testbench as the simulation top.
-6. Run **Run Simulation → Run Behavioral Simulation**.
-7. Inspect the simulation console and waveform viewer.
+1. Launch Vivado and create an RTL project (keep it under `build/`, which is git-ignored).
+2. Add the files from `rtl/` as Design Sources.
+3. Add the files from `tb/` as Simulation Sources.
+4. Set the desired testbench as the simulation top.
+5. Run **Run Simulation → Run Behavioral Simulation**.
+6. Check the Tcl console for `PASS`, and use the waveform viewer to inspect signals.
 
 ### Compilation order
 
-The package must be compiled before modules that import it.
+`rtl/rv32i_pkg.sv` must be compiled before any module that imports it. Vivado usually resolves this automatically; if it reports unknown types such as `ctrl_t`, move the package to the top of Compile Order.
 
-A suitable source-analysis order is:
-
-1. `rtl/rv32i_pkg.sv`
-2. `rtl/regfile.sv`
-3. `rtl/alu.sv`
-4. `rtl/imm_decode.sv`
-5. `rtl/branch_unit.sv`
-6. `rtl/control_unit.sv`
-7. `rtl/fetch.sv`
-8. `rtl/decode.sv`
-9. `rtl/pipeline_regs.sv`
-10. `rtl/hazard_unit.sv`
-11. `rtl/imem.sv`
-12. `rtl/dmem.sv`
-13. `rtl/rv32i_core.sv`
-14. Selected testbench
-
-Vivado may manage compilation order automatically when dependencies are correctly recognized.
-
-### Running individual tests
-
-Select the corresponding testbench as the simulation top:
+### Simulation tops
 
 | Test              | Simulation top  |
 | ----------------- | --------------- |
@@ -593,24 +536,25 @@ Select the corresponding testbench as the simulation top:
 | Data memory       | `tb_dmem`       |
 | Full processor    | `tb_rv32i_core` |
 
-For the core integration test, the testbench initializes the instruction memory through the DUT hierarchy. It does not require a separate assembler or external program image.
+The core testbench builds its own program with encoder functions and loads it through the DUT hierarchy, so no assembler or external program image is needed.
 
 ---
 
 ## Design scope and limitations
 
-The project intentionally focuses on the core integer datapath, pipelining, and hazard handling rather than implementing a complete commercial processor subsystem.
+The project focuses on the integer datapath, pipelining, and hazard handling rather than a complete processor subsystem.
 
 | Feature                                       | Status          |
 | --------------------------------------------- | --------------- |
 | Five-stage pipeline                           | Implemented     |
 | RV32I integer instruction groups listed above | Implemented     |
-| EX/MEM forwarding                             | Implemented     |
-| MEM/WB forwarding                             | Implemented     |
+| EX/MEM and MEM/WB forwarding                  | Implemented     |
+| Register-file write-through bypass            | Implemented     |
 | Load-use stall                                | Implemented     |
 | Branch and jump flushing                      | Implemented     |
 | Harvard instruction/data memories             | Implemented     |
 | Byte, halfword and word memory operations     | Implemented     |
+| FENCE, ECALL, EBREAK                          | Not implemented |
 | Misaligned-access exceptions                  | Not implemented |
 | Machine-mode CSRs and privilege architecture  | Not implemented |
 | Exceptions and interrupts                     | Not implemented |
@@ -620,45 +564,29 @@ The project intentionally focuses on the core integer datapath, pipelining, and 
 | AXI or external memory bus interface          | Not implemented |
 | Dynamic branch prediction                     | Not implemented |
 | Formal verification                           | Not performed   |
+| Synthesis / timing closure                    | Not performed   |
 
-The design is intended as an educational RTL implementation and a foundation for further computer architecture and processor-design exploration.
+This is an educational RTL implementation and a base for further computer-architecture exploration.
 
 ---
 
-## Engineering concepts demonstrated
+## Planned work
 
-This project provided practical experience with:
-
-- RTL design using synthesizable SystemVerilog.
-- Datapath and control-path design.
-- Instruction decoding and immediate generation.
-- Register-file architecture.
-- Arithmetic and logical execution units.
-- Pipeline partitioning and inter-stage state.
-- Data hazards and forwarding networks.
-- Pipeline stalls, bubbles and flushes.
-- Control-flow redirection.
-- Memory byte-enable logic and sign extension.
-- Modular testbench development.
-- Behavioral simulation and waveform debugging.
-- Git-based version control and project organization.
+- Python RV32I instruction-set simulator as a golden reference, with a regression runner.
+- Functional coverage across R, I, S, B, U and J instruction types.
+- Mutation testing of the forwarding, stall and flush logic.
+- Synthesis and timing results on an FPGA target.
+- Optional: branch predictor to reduce the 2-cycle taken-branch penalty.
 
 ---
 
 ## Repository
 
-**GitHub:** [https://github.com/ojas-v/rv32i-pipelined-core](https://github.com/ojas-v/rv32i-pipelined-core)
-
-**Latest recorded commit:** `48cd7e2`
-
-**Branch:** `main`
+**GitHub:** [github.com/ojas-v/rv32i-pipelined-core](https://github.com/ojas-v/rv32i-pipelined-core)
 
 ---
 
-\<p align="center">
-&#x20; \<strong>Designed and implemented by Ojas Vaidya\</strong>
-&#x20; \<br/>
-&#x20; \<sub>Electronics and Communication Engineering · IIITDM Kancheepuram\</sub>
-&#x20; \<br/>\<br/>
-&#x20; \<em>From instruction encoding to a functioning pipelined datapath.\</em>
-\</p>
+<p align="center">
+  <strong>Designed and implemented by Ojas Vaidya</strong><br/>
+  <sub>Electronics and Communication Engineering · IIITDM Kancheepuram</sub>
+</p>
