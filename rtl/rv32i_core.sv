@@ -2,7 +2,13 @@ module rv32i_core
     import rv32i_pkg::*;
 (
     input logic clk,
-    input logic rst
+    input logic rst,
+
+    // Debug outputs
+    output logic [31:0] debug_pc,
+    output logic        debug_wb_we,
+    output logic [4:0]  debug_wb_rd,
+    output logic [31:0] debug_wb_data
 );
 
     // ---------------- signal declarations ----------------
@@ -128,9 +134,17 @@ module rv32i_core
     // ---------------- WB ----------------
     assign wb_data = wb_mem_to_reg ? wb_load_data : wb_alu_result;
 
+    // ---------------- debug outputs ----------------
+assign debug_pc      = if_pc;
+assign debug_wb_we   = wb_reg_write;
+assign debug_wb_rd   = wb_rd;
+assign debug_wb_data = wb_data;
+
     // ---------------- hazards ----------------
     hazard_unit u_hazard (
-        .id_rs1(id_rs1_addr), .id_rs2(id_rs2_addr),
+        .id_opcode(id_instr[6:0]),
+        .id_rs1(id_rs1_addr),
+        .id_rs2(id_rs2_addr),
         .ex_rs1(ex_rs1_addr), .ex_rs2(ex_rs2_addr), .ex_rd(ex_rd_addr),
         .ex_mem_read(ex_ctrl.mem_read), .ex_redirect(ex_redirect),
         .mem_rd(mem_rd_addr), .mem_reg_write(mem_ctrl.reg_write),
